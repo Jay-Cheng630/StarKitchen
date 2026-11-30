@@ -1590,12 +1590,8 @@ a {
     scroll-behavior: auto !important;
   }
 }
-/* The local visual study uses complete source images with their original marks.
-   This entire treatment is activated only when a local study preset exists. */
-.has-character-theme {
-  /* Theme geometry is shared by deployed and local-import experiences.
-     Color tokens stay on :root so dark/system preferences remain readable. */
-}
+/* Shared geometry for deployed and local-import themes. Root color tokens
+   preserve dark/system preferences; research images keep their full marks. */
 .has-character-theme .hero {
   grid-template-columns: minmax(0, 1fr) 260px;
   gap: 12px;

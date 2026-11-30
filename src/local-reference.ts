@@ -3,6 +3,8 @@ export const referenceScenes = [
   "empty",
   "orders",
   "success",
+  "preparing",
+  "completed",
 ] as const;
 export type ReferenceScene = (typeof referenceScenes)[number];
 export interface LocalReference {
@@ -24,6 +26,7 @@ function database(): Promise<IDBDatabase> {
 export async function localReference(
   action: "read" | "write" | "delete",
   value?: LocalReference,
+  scene: ReferenceScene | "hero" = "hero",
 ): Promise<LocalReference | null> {
   const db = await database();
   try {
@@ -36,10 +39,10 @@ export async function localReference(
       let result: LocalReference | null = null;
       const req =
         action === "read"
-          ? store.get("hero")
+          ? store.get(scene)
           : action === "write"
-            ? store.put(value, "hero")
-            : store.delete("hero");
+            ? store.put(value, scene)
+            : store.delete(scene);
       req.onsuccess = () => {
         if (action === "read") result = req.result ?? null;
       };
@@ -50,6 +53,18 @@ export async function localReference(
   } finally {
     db.close();
   }
+}
+// Separate keys retain the legacy hero and its optional fallback scenes.
+export async function readSceneReferences(): Promise<
+  Partial<Record<ReferenceScene, LocalReference>>
+> {
+  const pairs = await Promise.all(
+    referenceScenes.map(
+      async (scene) =>
+        [scene, await localReference("read", undefined, scene)] as const,
+    ),
+  );
+  return Object.fromEntries(pairs.filter(([, image]) => image !== null));
 }
 export async function validateLocalImage(file: File) {
   if (

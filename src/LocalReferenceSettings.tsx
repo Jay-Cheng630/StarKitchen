@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { sceneLabels } from "./SceneReferenceSettings";
 import {
   localReference,
   validateLocalImage,
@@ -18,12 +19,6 @@ export default function LocalReferenceSettings({
   const [source, setSource] = useState(value?.source ?? "");
   const [busy, setBusy] = useState(false);
   const [scenes, setScenes] = useState<ReferenceScene[]>(value?.scenes ?? []);
-  const sceneLabels = {
-    basket: "空购物车",
-    empty: "搜索与菜单空状态",
-    orders: "订单空状态",
-    success: "真实提交成功提示",
-  };
   async function updateScenes(next: ReferenceScene[]) {
     setScenes(next);
     if (!value) return;

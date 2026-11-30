@@ -1,4 +1,6 @@
 import {
+  createContext,
+  useContext,
   useCallback,
   useEffect,
   useRef,
@@ -37,7 +39,14 @@ import { prepareDishImage } from "./upload";
 import { characterAssets } from "./theme";
 import type { CharacterScene } from "./theme";
 import LocalReferenceSettings from "./LocalReferenceSettings";
-import { localReference, type LocalReference } from "./local-reference";
+import {
+  localReference,
+  readSceneReferences,
+  type LocalReference,
+  type ReferenceScene,
+} from "./local-reference";
+import SceneReferenceSettings from "./SceneReferenceSettings";
+import { resolveLocalTheme } from "./local-theme";
 import { demoCategories, demoDishes } from "./data";
 import {
   changeQuantity,
@@ -55,6 +64,7 @@ import {
 } from "./domain";
 
 type Page = "menu" | "orders" | "settings" | "admin";
+const LocalThemeContext = createContext(characterAssets);
 function CharacterMoment({
   scene,
   className = "",
@@ -62,7 +72,7 @@ function CharacterMoment({
   scene: CharacterScene;
   className?: string;
 }) {
-  const asset = characterAssets[scene];
+  const asset = useContext(LocalThemeContext)[scene];
   return asset ? (
     <img
       className={`character-moment ${className}`}
@@ -288,6 +298,30 @@ export default function App() {
   );
   const [update, setUpdate] = useState(false);
   const [pulse, setPulse] = useState(false);
+  const [sceneImages, setSceneImages] = useState<
+    Partial<Record<ReferenceScene, LocalReference>>
+  >({});
+  const [sceneURLs, setSceneURLs] = useState<
+    Partial<Record<ReferenceScene, string>>
+  >({});
+  useEffect(() => {
+    let active = true;
+    void readSceneReferences()
+      .then((images) => {
+        if (active) setSceneImages(images);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    const urls: Partial<Record<ReferenceScene, string>> = {};
+    for (const [key, image] of Object.entries(sceneImages))
+      if (image) urls[key as ReferenceScene] = URL.createObjectURL(image.blob);
+    setSceneURLs(urls);
+    return () => Object.values(urls).forEach((url) => URL.revokeObjectURL(url));
+  }, [sceneImages]);
   const [localArt, setLocalArt] = useState<LocalReference | null>(null);
   const [localArtURL, setLocalArtURL] = useState("");
   useEffect(() => {
@@ -304,6 +338,13 @@ export default function App() {
     setLocalArtURL(url);
     return () => URL.revokeObjectURL(url);
   }, [localArt]);
+  const assets = resolveLocalTheme(
+    characterAssets,
+    localArt,
+    localArtURL,
+    sceneImages,
+    sceneURLs,
+  );
   const favoritePending = useRef(new Set<string>());
   const submission = useRef(false);
   const [initialPending] = useState(
@@ -680,16 +721,8 @@ export default function App() {
       {!cart.length ? (
         <div className="basket-empty">
           <img
-            src={
-              localArtURL && localArt?.scenes?.includes("basket")
-                ? localArtURL
-                : (characterAssets.empty?.src ?? "/table.svg")
-            }
-            alt={
-              localArtURL && localArt?.scenes?.includes("basket")
-                ? `本机星星人参考：${localArt.name}`
-                : (characterAssets.empty?.alt ?? "原创餐具线稿")
-            }
+            src={assets.empty?.src ?? "/table.svg"}
+            alt={assets.empty?.alt ?? "原创餐具线稿"}
             width="180"
             height="130"
           />
@@ -798,7 +831,7 @@ export default function App() {
     </>
   );
   return (
-    <>
+    <LocalThemeContext.Provider value={assets}>
       <div className="app-shell has-character-theme">
         <header className="topbar">
           <button
@@ -862,15 +895,17 @@ export default function App() {
           <div className="notice">
             新版本已准备好，刷新即可使用。
             <button
+              disabled={busy || !!pendingPayload.current}
               onClick={() => {
+                if (submission.current || pendingPayload.current) return;
                 void navigator.serviceWorker.getRegistration().then((reg) => {
                   if (reg?.waiting) {
-                    reg.waiting.postMessage("SKIP_WAITING");
                     navigator.serviceWorker.addEventListener(
                       "controllerchange",
                       () => location.reload(),
                       { once: true },
                     );
+                    reg.waiting.postMessage("SKIP_WAITING");
                   } else location.reload();
                 });
               }}
@@ -889,7 +924,7 @@ export default function App() {
                   <section className={`hero ${pulse ? "gentle-pulse" : ""}`}>
                     <div className="hero-copy">
                       <p className="eyebrow">
-                        {characterAssets.hero || localArtURL
+                        {assets.hero || localArtURL
                           ? "TWINKLE TWINKLE · LITTLE KITCHEN"
                           : "YOUR EVERYDAY TABLE"}
                       </p>
@@ -897,19 +932,13 @@ export default function App() {
                         {nickname ? `${nickname}，` : ""}小厨房营业啦
                       </p>
                       <h1>
-                        {characterAssets.hero || localArtURL
-                          ? "和星星人"
-                          : "今天想吃"}
+                        {assets.hero || localArtURL ? "和星星人" : "今天想吃"}
                         <br />
-                        {characterAssets.hero || localArtURL
-                          ? "一起开饭"
-                          : "点什么"}
-                        <span>
-                          {characterAssets.hero || localArtURL ? "。" : "？"}
-                        </span>
+                        {assets.hero || localArtURL ? "一起开饭" : "点什么"}
+                        <span>{assets.hero || localArtURL ? "。" : "？"}</span>
                       </h1>
                       <p className="hero-description">
-                        {characterAssets.hero || localArtURL
+                        {assets.hero || localArtURL
                           ? "把喜欢的味道，装进今天的小小幸福。"
                           : "今天也要好好吃饭。"}
                       </p>
@@ -934,28 +963,26 @@ export default function App() {
                       className={`hero-art${localArtURL ? " has-local-reference" : ""}`}
                       onClick={egg}
                       aria-label={
-                        characterAssets.hero || localArtURL
+                        assets.hero || localArtURL
                           ? "星星人厨房主题原图，可选轻柔动画"
                           : "餐桌插画，可选轻柔动画"
                       }
                     >
                       <img
                         src={
-                          localArtURL ||
-                          characterAssets.hero?.src ||
-                          "/table-scene.svg"
+                          localArtURL || assets.hero?.src || "/table-scene.svg"
                         }
                         alt={
                           (localArtURL
                             ? `本机研究参考：${localArt?.name}`
-                            : characterAssets.hero?.alt) ??
+                            : assets.hero?.alt) ??
                           "原创餐桌插画：一碗热汤、勺子与柔和的餐巾"
                         }
                         width="500"
                         height="400"
                       />
                       <span>
-                        {characterAssets.hero
+                        {assets.hero
                           ? "SAVOR THE MOMENT"
                           : "留一份温暖，给平常的一天"}
                       </span>
@@ -965,7 +992,7 @@ export default function App() {
                       <span>
                         {localArtURL
                           ? "本机私人参考 · 未上传"
-                          : characterAssets.hero
+                          : assets.hero
                             ? "Twinkle Twinkle · 本机主题研究"
                             : "A SMALL MOMENT, AT YOUR TABLE"}
                       </span>
@@ -1040,13 +1067,7 @@ export default function App() {
                       </div>
                     ) : !visible.length ? (
                       <div className="empty">
-                        {localArtURL && localArt?.scenes?.includes("empty") ? (
-                          <img
-                            className="scene-reference"
-                            src={localArtURL}
-                            alt={`本机星星人参考：${localArt.name}`}
-                          />
-                        ) : characterAssets.search ? (
+                        {assets.search ? (
                           <CharacterMoment scene="search" />
                         ) : (
                           <Leaf />
@@ -1164,13 +1185,7 @@ export default function App() {
                 </p>
                 {!orders.length ? (
                   <div className="empty">
-                    {localArtURL && localArt?.scenes?.includes("orders") ? (
-                      <img
-                        className="scene-reference"
-                        src={localArtURL}
-                        alt={`本机星星人参考：${localArt.name}`}
-                      />
-                    ) : characterAssets.waiting ? (
+                    {assets.waiting ? (
                       <CharacterMoment scene="waiting" />
                     ) : (
                       <BookOpen />
@@ -1282,7 +1297,19 @@ export default function App() {
                   onChange={setLocalArt}
                   onError={setError}
                 />
-                {characterAssets.hero && (
+                <SceneReferenceSettings
+                  images={sceneImages}
+                  onError={setError}
+                  onChange={(scene, image) =>
+                    setSceneImages((previous) => {
+                      const next = { ...previous };
+                      if (image) next[scene] = image;
+                      else delete next[scene];
+                      return next;
+                    })
+                  }
+                />
+                {assets.hero && (
                   <section className="setting-block theme-study">
                     <p className="eyebrow">THE LITTLE MOMENTS</p>
                     <h2>星星人的厨房时刻</h2>
@@ -1309,7 +1336,7 @@ export default function App() {
                       原创作者；图源为第三方商品展示，仅本机个人研究。完整原图和标识保留，不代表获得公开传播许可。
                     </p>
                     <a
-                      href={characterAssets.hero.source}
+                      href={assets.hero.source}
                       target="_blank"
                       rel="noopener noreferrer"
                     >
@@ -1479,15 +1506,7 @@ export default function App() {
       </AnimatePresence>
       {toast && (
         <div className="toast" role="status">
-          {toast === "今日菜单已送达" &&
-          localArtURL &&
-          localArt?.scenes?.includes("success") ? (
-            <img
-              className="success-reference"
-              src={localArtURL}
-              alt="本机星星人参考"
-            />
-          ) : toast === "今日菜单已送达" && characterAssets.success ? (
+          {toast === "今日菜单已送达" && assets.success ? (
             <CharacterMoment scene="success" className="success-reference" />
           ) : (
             <Check size={18} />
@@ -1498,7 +1517,7 @@ export default function App() {
           </button>
         </div>
       )}
-    </>
+    </LocalThemeContext.Provider>
   );
 }
 
@@ -1571,11 +1590,12 @@ function OrderList({
   busy: boolean;
   transition: (id: string, status: Status) => Promise<void>;
 }) {
+  const assets = useContext(LocalThemeContext);
   return (
     <div className="order-list">
       {orders.map((order) => (
         <article key={order.id} className="order">
-          {characterAssets.hero && (
+          {Object.keys(assets).length > 0 && (
             <CharacterMoment
               scene={
                 order.status === "completed"
